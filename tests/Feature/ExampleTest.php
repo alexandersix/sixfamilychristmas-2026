@@ -20,15 +20,27 @@ test('the homepage redirects immediately to the current permanent issue address'
     Issue::factory()->published()->create(['name' => '2099']);
     $issue->update(['name' => 'Renamed edition']);
 
-    $this->get(route('home'))->assertRedirect('/family-christmas')
+    $this->get(route('home'))->assertRedirect('/issues/family-christmas')
         ->assertHeader('Cache-Control', 'no-store, private')
         ->assertDontSee("Let's get started");
     $this->followingRedirects()->get(route('home'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('issues/login')->missing('issue'));
+    $this->get('/family-christmas')->assertRedirect('/issues/family-christmas/login');
 
-    $this->post('/issues/family-christmas/login', ['password' => 'family-password'])->assertSessionHasNoErrors();
+    $this->post('/issues/family-christmas/login', ['password' => 'family-password'])
+        ->assertSessionHasNoErrors()->assertRedirect('/issues/family-christmas');
+    $this->get(route('home'))->assertRedirect('/issues/family-christmas');
     $this->followingRedirects()->get(route('home'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('issues/show'));
+    $this->get('/family-christmas')->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('issues/show'));
+
+    Issue::factory()->published()->create([
+        'name' => 'Next Christmas', 'is_current' => true, 'password' => 'next-password',
+    ]);
+    $this->get(route('home'))->assertRedirect('/issues/next-christmas');
+    $this->followingRedirects()->get(route('home'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('issues/login')->missing('issue'));
 });
 
 test('current selection does not bypass draft or passwordless issue restrictions', function (bool $published, int $status) {

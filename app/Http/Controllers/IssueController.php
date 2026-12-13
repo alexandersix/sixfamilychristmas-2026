@@ -17,7 +17,7 @@ class IssueController extends Controller
     {
         $issue = Issue::where('is_current', true)->firstOrFail();
 
-        return redirect()->route('issues.entry', $issue->slug)
+        return redirect()->route('issues.show', $issue->slug)
             ->header('Cache-Control', 'private, no-store');
     }
 

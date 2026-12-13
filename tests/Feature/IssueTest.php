@@ -72,7 +72,7 @@ test('editors can select replace and clear the current issue on create and edit'
     $issue = Issue::where('slug', '2026')->firstOrFail();
     expect($previous->fresh()->is_current)->toBeFalse()
         ->and($issue->is_current)->toBeTrue();
-    $this->get('/')->assertRedirect('/2026');
+    $this->get('/')->assertRedirect('/issues/2026');
 
     Livewire::test(EditIssue::class, ['record' => $previous->id])
         ->fillForm(['is_current' => true])->call('save')->assertHasNoFormErrors();
