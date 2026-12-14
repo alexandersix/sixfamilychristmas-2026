@@ -20,11 +20,14 @@ Route::post('/issues/{issue:slug}/login', [IssueLoginController::class, 'store']
 Route::middleware(AuthorizeIssue::class)->group(function (): void {
     Route::get('/issues/{issue:slug}', [IssueController::class, 'show'])->name('issues.show');
     Route::get('/issues/{issue:slug}/cover', [IssueController::class, 'cover'])->name('issues.cover');
+    Route::get('/issues/{issue:slug}/card', [IssueController::class, 'card'])->name('issues.card');
     Route::get('/issues/{issue:slug}/events/{event}/photos/{photo}', [IssueController::class, 'photo'])
         ->whereNumber('event')->whereNumber('photo')->name('issues.photos.show');
 });
 Route::get('/issues/{issue:slug}/preview', [IssueController::class, 'preview'])
     ->middleware('auth')->name('issues.preview');
+Route::get('/issues/{issue:slug}/preview/card', [IssueController::class, 'card'])
+    ->middleware('auth')->name('issues.preview.card');
 
 Route::get('/{issue:slug}', [IssueController::class, 'show'])
     ->middleware(AuthorizeIssue::class)->name('issues.entry');

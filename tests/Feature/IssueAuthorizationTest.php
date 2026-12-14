@@ -18,7 +18,7 @@ test('guests receive only a login page and cannot fetch issue content or photogr
     $issue->events()->attach($event);
     $base = '/issues/'.$issue->slug;
 
-    foreach ([$base, $base.'/cover', $base.'/events/'.$event->id.'/photos/0'] as $url) {
+    foreach ([$base, $base.'/cover', $base.'/card', $base.'/card?download=1', $base.'/events/'.$event->id.'/photos/0'] as $url) {
         $this->get($url)->assertRedirect($base.'/login')
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertDontSee('Private story')->assertDontSee('Private headline');
@@ -142,4 +142,47 @@ test('admin sessions cannot bypass the reader gate but can preview passwordless 
     $this->get('/issues/'.$issue->slug)->assertForbidden();
     $issue->update(['is_published' => false]);
     $this->get('/issues/'.$issue->slug.'/preview')->assertOk();
+});
+
+test('the Christmas card preserves the original file and requires current issue access for viewing and downloading', function () {
+    $issue = Issue::factory()->published()->create(['name' => '2026', 'password' => 'invitation-password']);
+    $other = Issue::factory()->published()->create(['name' => '2027', 'password' => 'other-password']);
+    $base = '/issues/'.$issue->slug;
+    $path = resource_path('images/christmas-cards/2026.jpg');
+
+    $this->post($base.'/login', ['password' => 'invitation-password']);
+    $this->get($base)->assertInertia(fn (Assert $page) => $page
+        ->where('issue.christmas_card', url($base.'/card')));
+
+    foreach (['/card', '/card?download=1'] as $suffix) {
+        $response = $this->get($base.$suffix)->assertOk()
+            ->assertHeader('Content-Type', 'image/jpeg')
+            ->assertHeader('Cache-Control', 'no-store, private');
+        expect($response->baseResponse->getFile()->getPathname())->toBe($path);
+    }
+    $this->get($base.'/card?download=1')->assertDownload('six-family-christmas-card-2026.jpg');
+
+    $this->get('/issues/'.$other->slug.'/card')->assertRedirect('/issues/'.$other->slug.'/login');
+    $this->post('/issues/'.$other->slug.'/login', ['password' => 'other-password']);
+    $this->get('/issues/'.$other->slug)->assertInertia(fn (Assert $page) => $page
+        ->where('issue.christmas_card', null));
+    $this->get('/issues/'.$other->slug.'/card')->assertNotFound();
+
+    $this->travel(24)->hours();
+    $this->get($base.'/card')->assertRedirect($base.'/login');
+    $this->get($base.'/card?download=1')->assertRedirect($base.'/login');
+});
+
+test('only editors can view or download the Christmas card in a draft preview', function () {
+    $issue = Issue::factory()->create(['name' => '2026']);
+    $base = '/issues/'.$issue->slug.'/preview';
+    $this->get($base.'/card')->assertRedirect('/admin/login');
+    $this->actingAs(User::factory()->create());
+    $this->get($base.'/card?download=1')->assertForbidden();
+    $this->actingAs(User::factory()->admin()->create());
+    $this->get($base)->assertInertia(fn (Assert $page) => $page
+        ->where('issue.christmas_card', url($base.'/card')));
+    $this->get($base.'/card')->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+    $this->get($base.'/card?download=1')->assertDownload('six-family-christmas-card-2026.jpg');
+    $this->get('/issues/'.$issue->slug.'/card')->assertNotFound();
 });

@@ -515,6 +515,38 @@ html:has(.family-gazette) {
     padding-block: var(--gazette-space-6);
 }
 
+.gazette-card {
+    display: grid;
+    gap: var(--gazette-space-6);
+    padding-block: var(--gazette-space-10);
+    border-bottom: var(--gazette-rule-double);
+}
+
+.gazette-card-heading {
+    display: grid;
+    gap: var(--gazette-space-3);
+}
+
+.gazette-card-heading h2 {
+    letter-spacing: 0;
+}
+
+.gazette-card-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: var(--gazette-rule-thin);
+}
+
+.family-gazette a.gazette-card-download {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--gazette-paper);
+    text-decoration: none;
+}
+
 .gazette-footer-line {
     display: flex;
     flex-wrap: wrap;

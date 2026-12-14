@@ -33,6 +33,23 @@ class IssueController extends Controller
         return Storage::disk()->response($issue->cover_photo_path);
     }
 
+    public function card(Request $request, Issue $issue): Response
+    {
+        if ($request->routeIs('issues.preview.card')) {
+            abort_unless($request->user()?->canAccessPanel(Filament::getPanel('admin')), 403);
+        }
+
+        abort_unless($issue->slug === '2026', 404);
+
+        $path = resource_path('images/christmas-cards/2026.jpg');
+        $response = $request->boolean('download')
+            ? response()->download($path, 'six-family-christmas-card-2026.jpg')
+            : response()->file($path);
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
+    }
+
     public function photo(Issue $issue, int $event, int $photo): Response
     {
         $story = $issue->events()->findOrFail($event);
@@ -60,6 +77,9 @@ class IssueController extends Controller
                 'edition_description' => $issue->edition_description,
                 'left_navigation_label' => $issue->left_navigation_label,
                 'right_navigation_label' => $issue->right_navigation_label,
+                'christmas_card' => $issue->slug === '2026'
+                    ? route($preview ? 'issues.preview.card' : 'issues.card', $issue->slug)
+                    : null,
                 'cover_photo' => $issue->cover_photo_path ? [
                     'src' => $preview
                         ? Storage::disk()->temporaryUrl($issue->cover_photo_path, now()->addHour())

@@ -7,6 +7,8 @@ import {
     DisplayLine,
     Footer,
     GazettePage,
+    Heading,
+    Label,
     Letter,
     Masthead,
     Signature,
@@ -20,6 +22,7 @@ type Issue = {
     edition_description: string;
     left_navigation_label: string;
     right_navigation_label: string;
+    christmas_card: string | null;
     cover_photo: {
         src: string;
         alt: string;
@@ -192,6 +195,35 @@ export default function IssuePage({
                         }}
                     />
                 </Letter>
+            )}
+            {issue.christmas_card && (
+                <section
+                    className="gazette-card"
+                    aria-labelledby="christmas-card-title"
+                >
+                    <div className="gazette-card-heading">
+                        <Label>A little something to keep</Label>
+                        <Heading id="christmas-card-title">
+                            Our Christmas card
+                        </Heading>
+                        <p>From our family to yours, with love.</p>
+                    </div>
+                    <img
+                        className="gazette-card-image"
+                        src={issue.christmas_card}
+                        alt="The Six family Christmas card: Merry Christmas, with two family portraits in the woods on a deep green background."
+                        width={2100}
+                        height={1500}
+                        loading="lazy"
+                    />
+                    <a
+                        className="gazette-button gazette-card-download"
+                        href={`${issue.christmas_card}?download=1`}
+                        download="six-family-christmas-card-2026.jpg"
+                    >
+                        Download Christmas card
+                    </a>
+                </section>
             )}
         </GazettePage>
     );
