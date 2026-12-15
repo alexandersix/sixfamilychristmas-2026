@@ -52,10 +52,16 @@ set. Local sample issues use the demo password `password`; production seeding
 does not create issues or set passwords.
 
 Readers without authorization are redirected to `/issues/{slug}/login`. Successful
-login regenerates the session ID and authorizes only that issue for a maximum of
-24 hours from login, not extended by reading. The normal Laravel session idle
-timeout also applies (120 minutes by default, configured by `SESSION_LIFETIME`).
-Changing an issue's password revokes previous authorizations on the next request.
+login regenerates the session ID and authorizes only that issue for seven days
+from password entry, not extended by reading. An encrypted, HttpOnly persistent
+cookie preserves reader access across inactivity and browser restarts, independently
+of the normal Laravel session timeout. Clearing site cookies or ending a private
+browsing session removes that access. Admin sessions retain their existing timeout
+(120 minutes idle by default, configured by `SESSION_LIFETIME`); reader cookies
+never grant admin access. No production session configuration change is needed.
+Existing session-only authorizations retain their original deadline and idle timeout;
+readers must enter the password again to receive seven-day access.
+Changing an issue's password revokes both cookie and session authorizations on the next request.
 Missing passwords fail closed with HTTP 403; drafts remain HTTP 404. Admin previews
 still use the separate admin login and do not grant reader authorization.
 

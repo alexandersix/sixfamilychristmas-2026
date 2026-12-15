@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Issue;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -52,12 +53,14 @@ class IssueLoginController extends Controller
 
         RateLimiter::clear($key);
         $request->session()->regenerate();
-        $request->session()->put('issue_access.'.$issue->id, [
-            'expires_at' => now()->addDay()->getTimestamp(),
+        $access = [
+            'expires_at' => now()->addDays(7)->getTimestamp(),
             'password_hash' => hash('sha256', $issue->password),
-        ]);
+        ];
+        $request->session()->put('issue_access.'.$issue->id, $access);
 
         return redirect()->route('issues.show', $issue->slug)
+            ->withCookie(Cookie::make('issue_access_'.$issue->id, json_encode($access, JSON_THROW_ON_ERROR), 7 * 24 * 60))
             ->withHeaders(['Cache-Control' => 'private, no-store']);
     }
 }

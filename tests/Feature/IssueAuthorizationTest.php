@@ -73,27 +73,105 @@ test('invalid passwords are not remembered and repeated guesses are throttled', 
     $this->get('/issues/'.$issue->slug)->assertOk();
 });
 
-test('authorization expires exactly 24 hours after login even with continued use', function () {
+test('reader access survives session expiry and browser restarts without extending admin access', function () {
+    $this->freezeTime();
+    config(['session.driver' => 'database', 'session.lifetime' => 120, 'session.expire_on_close' => false, 'session.secure' => true]);
+    $issue = Issue::factory()->published()->create(['password' => 'invitation-password']);
+    $admin = User::factory()->admin()->create();
+    $base = '/issues/'.$issue->slug;
+    $this->withSession([auth()->guard('web')->getName() => $admin->id]);
+    $response = $this->post($base.'/login', ['password' => 'invitation-password']);
+    $this->assertAuthenticatedAs($admin);
+
+    $name = 'issue_access_'.$issue->id;
+    $cookie = $response->getCookie($name, false);
+    expect($cookie)->not->toBeNull()
+        ->and($cookie->getExpiresTime())->toBe(now()->getTimestamp() + 604800)
+        ->and($cookie->isHttpOnly())->toBeTrue()
+        ->and($cookie->isSecure())->toBeTrue()
+        ->and($cookie->getSameSite())->toBe('lax')
+        ->and($response->getCookie(config('session.cookie'))->getExpiresTime())
+        ->toBe(now()->addMinutes(120)->getTimestamp());
+    $this->withUnencryptedCookies([
+        $name => $cookie->getValue(),
+        config('session.cookie') => $response->getCookie(config('session.cookie'), false)->getValue(),
+    ]);
+
+    // Clear only the in-process state; the database session must expire on its own.
+    session()->flush();
+    auth()->forgetGuards();
+    $this->travel(121)->minutes();
+    $this->get($base)->assertOk()->assertCookieMissing($name);
+    $this->assertGuest();
+    $this->get('/admin')->assertRedirect('/admin/login');
+
+    // A reopened browser sends the persistent reader cookie without a session cookie.
+    $this->withUnencryptedCookie(config('session.cookie'), '');
+    session()->flush();
+    auth()->forgetGuards();
+    $this->travel(6)->days();
+    $this->get($base)->assertOk()->assertCookieMissing($name);
+    $this->get($base.'/preview')->assertRedirect('/admin/login');
+});
+
+test('authorization expires exactly seven days after login even with continued use', function () {
+    $this->freezeTime();
     $issue = Issue::factory()->published()->create(['password' => 'invitation-password']);
     $base = '/issues/'.$issue->slug;
-    $this->post($base.'/login', ['password' => 'invitation-password'])->assertSessionHasNoErrors();
-    $this->travel(24 * 60 * 60 - 1)->seconds();
-    $this->get($base)->assertOk();
+    $name = 'issue_access_'.$issue->id;
+    $response = $this->post($base.'/login', ['password' => 'invitation-password'])->assertSessionHasNoErrors();
+    $this->withUnencryptedCookie($name, $response->getCookie($name, false)->getValue());
+    session()->flush();
+    $this->travel(7 * 24 * 60 * 60 - 1)->seconds();
+    $this->get($base)->assertOk()->assertCookieMissing($name);
     $this->travel(1)->seconds();
+    $this->get($base)->assertRedirect($base.'/login')->assertCookieExpired($name);
+});
+
+test('reader cookies reject tampering and cannot authorize another issue', function () {
+    $issue = Issue::factory()->published()->create(['password' => 'invitation-password']);
+    $other = Issue::factory()->published()->create(['password' => 'invitation-password']);
+    $base = '/issues/'.$issue->slug;
+    $name = 'issue_access_'.$issue->id;
+    $response = $this->post($base.'/login', ['password' => 'invitation-password']);
+    $cookie = $response->getCookie($name, false)->getValue();
+    session()->flush();
+    $this->withUnencryptedCookie($name, $cookie);
+    $this->get($base)->assertOk();
+    $this->withUnencryptedCookie('issue_access_'.$other->id, $cookie);
+    $this->get('/issues/'.$other->slug)->assertRedirect('/issues/'.$other->slug.'/login');
+    $this->withUnencryptedCookie($name, substr_replace($cookie, '!', 10, 1));
+    $this->get($base)->assertRedirect($base.'/login');
+});
+
+test('legacy session authorizations keep their original deadline without gaining a reader cookie', function () {
+    $this->freezeTime();
+    $issue = Issue::factory()->published()->create(['password' => 'invitation-password']);
+    $base = '/issues/'.$issue->slug;
+    $this->withSession(['issue_access.'.$issue->id => [
+        'expires_at' => now()->addDay()->getTimestamp(),
+        'password_hash' => hash('sha256', $issue->password),
+    ]]);
+    $this->get($base)->assertOk()->assertCookieMissing('issue_access_'.$issue->id);
+    $this->travel(24)->hours();
     $this->get($base)->assertRedirect($base.'/login');
 });
 
 test('changing or removing the password and unpublishing revoke existing access', function (string $change) {
     $issue = Issue::factory()->published()->create(['password' => 'invitation-password']);
     $base = '/issues/'.$issue->slug;
-    $this->post($base.'/login', ['password' => 'invitation-password']);
+    $response = $this->post($base.'/login', ['password' => 'invitation-password']);
+    $name = 'issue_access_'.$issue->id;
+    $this->withUnencryptedCookie($name, $response->getCookie($name, false)->getValue());
+    session()->flush();
     $this->get($base)->assertOk();
 
     if ($change === 'replace') {
         $issue->update(['password' => 'replacement-password']);
-        $this->get($base)->assertRedirect($base.'/login');
+        $this->get($base)->assertRedirect($base.'/login')->assertCookieExpired($name);
         $this->post($base.'/login', ['password' => 'invitation-password'])->assertSessionHasErrors('password');
-        $this->post($base.'/login', ['password' => 'replacement-password'])->assertSessionHasNoErrors();
+        $response = $this->post($base.'/login', ['password' => 'replacement-password'])->assertSessionHasNoErrors();
+        $this->withUnencryptedCookie($name, $response->getCookie($name, false)->getValue());
         $this->get($base)->assertOk();
     } elseif ($change === 'remove') {
         $issue->update(['password' => null]);
@@ -124,14 +202,18 @@ test('private photographs require current authorization and belong to the reques
     $base = '/issues/'.$issue->slug;
     $photo = $base.'/events/'.$event->id.'/photos/1';
 
-    $this->post($base.'/login', ['password' => 'invitation-password']);
+    $response = $this->post($base.'/login', ['password' => 'invitation-password']);
+    $name = 'issue_access_'.$issue->id;
+    $this->withUnencryptedCookie($name, $response->getCookie($name, false)->getValue());
+    session()->flush();
+    $this->travel(3)->days();
     $this->get($base.'/cover')->assertOk()->assertStreamedContent('cover bytes')
         ->assertHeader('Cache-Control', 'no-store, private');
     $this->get($photo)->assertOk()->assertStreamedContent('second photo bytes')
         ->assertHeader('Cache-Control', 'no-store, private');
     $this->get($base.'/events/'.$event->id.'/photos/2')->assertNotFound();
     $this->get($base.'/events/'.$unrelated->id.'/photos/0')->assertNotFound();
-    $this->travel(24)->hours();
+    $this->travel(4)->days();
     $this->get($photo)->assertRedirect($base.'/login');
     $this->get($base.'/cover')->assertRedirect($base.'/login');
 });
@@ -168,7 +250,7 @@ test('the Christmas card preserves the original file and requires current issue 
         ->where('issue.christmas_card', null));
     $this->get('/issues/'.$other->slug.'/card')->assertNotFound();
 
-    $this->travel(24)->hours();
+    $this->travel(7)->days();
     $this->get($base.'/card')->assertRedirect($base.'/login');
     $this->get($base.'/card?download=1')->assertRedirect($base.'/login');
 });
